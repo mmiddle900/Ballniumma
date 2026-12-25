@@ -14,13 +14,13 @@ h1{font-size:20px;margin:0}small,.muted{color:#91abc5}
 label{display:grid;gap:5px;font-size:12px;color:#a9c0d8}
 input,select,button{font:inherit;color:#e8f3ff;background:#122942;border:1px solid #345574;border-radius:8px;padding:9px}
 input{width:82px}button{cursor:pointer;font-weight:700}button.primary{background:#1764a5;border-color:#3c9ce8}
-canvas{width:100%;aspect-ratio:1;max-height:min(70vh,720px);display:block;background:#071526;border:1px solid #315477;border-radius:12px;touch-action:manipulation}
+canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display:block;background:#071526;border:1px solid #315477;border-radius:12px;touch-action:manipulation}
 .stats{display:flex;gap:18px;flex-wrap:wrap;font-size:13px}
 @media(min-width:760px){.layout{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:12px}.side{display:grid;gap:12px;align-content:start}}
 </style>
 </head>
 <body><main>
-<header><div><h1>볼파이트 <small>v0.1.0 · 전투 엔진 프로토타입</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
+<header><div><h1>볼파이트 <small>v0.1.1 · 타마코 업데이트</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
 <section class="layout">
 <div class="panel"><canvas id="arena" width="900" height="900" aria-label="10 곱하기 10 전투 아레나"></canvas></div>
 <div class="side">
@@ -30,85 +30,251 @@ canvas{width:100%;aspect-ratio:1;max-height:min(70vh,720px);display:block;backgr
 <label>전투 유형<select id="mode"><option value="team">팀 대 팀</option><option value="boss">보스전</option></select></label>
 <label>보스 크기(칸)<input id="bossSize" type="number" min="1" max="4" step=".5" value="2"></label>
 </div><div class="controls" style="margin-top:12px"><button class="primary" id="start">전투 시작</button><button id="pause">일시정지</button><button id="reset">초기화</button></div></section>
-<section class="panel"><b>현재 규칙</b><p class="muted">맵 10×10칸 · 일반 캐릭터 지름 1칸 · 이동 속도 초당 6칸</p><p class="muted">시작 방향은 무작위. 벽 또는 상대와 충돌하면 진행 방향을 기준으로 ±30° 범위에서 반사 방향을 선택합니다.</p><p class="muted">팀당 최대 90개체까지 생성할 수 있으며, 보스전은 별도 크기의 보스 개체를 지원합니다.</p></section>
-<section class="panel"><b>전투 로그</b><p id="log" class="muted">전투 시작을 눌러 시뮬레이션하세요.</p></section>
+<section class="panel"><b>현재 규칙</b><p class="muted">맵 10×10칸 · 일반 캐릭터 지름 1칸 · 이동 속도 초당 6칸</p><p class="muted">시작 방향은 무작위. 벽 또는 상대와 충돌하면 진행 방향을 기준으로 ±30° 범위에서 반사 방향을 선택합니다.</p><p class="muted">팀당 최대 90개체 · 보스전은 기본 테스트 보스와 대결합니다.</p><hr><b>타마코 · HP 1500</b><p class="muted">🥊 복싱캣: 2초마다 충전 · 반경 3칸 · 3초 쿨타임 · 전량 피해 · 50% 회복</p><p class="muted">🚆 소비에트 트레인: 12.5초 · 광궤/표준궤 · 피해 100 · 속도 30칸/s</p><p class="muted">AHHHHHH: 7.5초 · 전방 넉백 100칸/s · 벽 충돌 피해 50</p></section>
+<section class="panel"><b>전투 로그</b><p id="log" class="muted">팀 인원을 설정하고 전투를 시작하세요.</p></section>
 </div></section>
 </main>
 <script>
 (()=>{
-const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d');
-const $=id=>document.getElementById(id);
-const W=10, SPEED=6, R=.5;
-let units=[],running=false,last=0,raf=0,elapsed=0,mode='team';
-const rand=(a,b)=>a+Math.random()*(b-a);
-function makeUnit(team,x,y,r=R,boss=false){const a=rand(0,Math.PI*2);return{x,y,vx:Math.cos(a)*SPEED,vy:Math.sin(a)*SPEED,r,team,boss,hp:boss?10000:1000,id:Math.random()}}
+"use strict";
+const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d'),$=id=>document.getElementById(id);
+const W=10,SPEED=6,R=.5,STEP=1/120,TAU=Math.PI*2,EPS=1e-6;
+let units=[],trains=[],fx=[],running=false,started=false,raf=0,last=0,acc=0,elapsed=0,mode='team',nextId=0;
+const rand=(a,b)=>a+Math.random()*(b-a),clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const live=u=>u.hp>EPS,normal=u=>!u.train&&!u.push;
+function makeUnit(team,x,y,r=R,boss=false){
+ const a=rand(0,TAU),hp=boss?10000:1500;
+ return {id:++nextId,x,y,r,team,boss,hp,maxHp:hp,vx:Math.cos(a)*SPEED,vy:Math.sin(a)*SPEED,
+ charge:0,chargeTimer:0,boxCd:3,trainCd:12.5,shoutCd:7.5,train:null,push:null,damage:0,healing:0};
+}
+function spawn(team,n){
+ for(let i=0;i<n;i++){
+  let x,y,best=-1;
+  for(let attempt=0;attempt<24;attempt++){
+   const px=team==='A'?rand(.5,4.5):rand(5.5,9.5),py=rand(.5,9.5);
+   let gap=Infinity;for(const u of units)gap=Math.min(gap,Math.hypot(px-u.x,py-u.y)-u.r-R);
+   if(gap>best||x===undefined){x=px;y=py;best=gap}if(gap>=.03)break;
+  }
+  units.push(makeUnit(team,x,y));
+ }
+}
 function setup(){
- cancelAnimationFrame(raf);units=[];elapsed=0;mode=$('mode').value;
- const a=Math.max(1,Math.min(90,Number($('countA').value)||1)),b=Math.max(1,Math.min(90,Number($('countB').value)||1));
+ cancelAnimationFrame(raf);units=[];trains=[];fx=[];elapsed=acc=0;nextId=0;mode=$('mode').value;
+ const a=clamp(Math.floor(Number($('countA').value)||1),1,90),b=clamp(Math.floor(Number($('countB').value)||1),1,90);
  $('countA').value=a;$('countB').value=b;
  if(mode==='boss'){
-  for(let i=0;i<a;i++)units.push(makeUnit('A',rand(1,3),rand(1,9)));
-  const br=Math.max(1,Math.min(4,Number($('bossSize').value)||2))/2;
-  units.push(makeUnit('B',8,5,br,true));
- }else{
-  for(let i=0;i<a;i++)units.push(makeUnit('A',rand(.7,3.5),rand(.7,9.3)));
-  for(let i=0;i<b;i++)units.push(makeUnit('B',rand(6.5,9.3),rand(.7,9.3)));
+  const br=clamp(Number($('bossSize').value)||2,1,4)/2;
+  units.push(makeUnit('B',W-br-.1,5,br,true));spawn('A',a);
+ }else{spawn('A',a);spawn('B',b)}
+ running=started=true;last=performance.now();$('pause').textContent='일시정지';$('state').textContent='전투 중';$('log').textContent=mode==='boss'?'타마코 대 테스트 보스':'타마코 팀전 시작';stats();draw();raf=requestAnimationFrame(loop);
+}
+function angleBounce(u,nx,ny){
+ const dot=u.vx*nx+u.vy*ny;if(dot>=0)return;
+ const rx=u.vx-2*dot*nx,ry=u.vy-2*dot*ny;
+ const base=Math.atan2(ry,rx),normalAngle=Math.atan2(ny,nx);
+ let offset=Math.atan2(Math.sin(base-normalAngle),Math.cos(base-normalAngle));
+ offset=clamp(offset+rand(-Math.PI/6,Math.PI/6),-Math.PI/2+.001,Math.PI/2-.001);
+ u.vx=Math.cos(normalAngle+offset)*SPEED;u.vy=Math.sin(normalAngle+offset)*SPEED;
+}
+function walls(u){
+ if(u.x<=u.r){u.x=u.r;angleBounce(u,1,0)}else if(u.x>=W-u.r){u.x=W-u.r;angleBounce(u,-1,0)}
+ if(u.y<=u.r){u.y=u.r;angleBounce(u,0,1)}else if(u.y>=W-u.r){u.y=W-u.r;angleBounce(u,0,-1)}
+}
+function damage(target,amount,source){
+ if(!live(target)||amount<=0)return 0;
+ const real=Math.min(target.hp,amount);target.hp-=real;
+ if(source)source.damage+=real;
+ if(fx.length<500)fx.push({kind:'text',x:target.x,y:target.y-.45,text:'-'+Number(real.toFixed(1)),color:'#ff8698',ttl:.85,max:.85});
+ if(target.hp<=EPS){target.hp=0;target.push=null;target.train=null}
+ return real;
+}
+function heal(u,amount){
+ const n=Math.min(u.maxHp-u.hp,amount);if(!live(u)||n<=0)return;
+ u.hp+=n;u.healing+=n;
+ if(fx.length<500)fx.push({kind:'text',x:u.x,y:u.y-.5,text:'+'+Number(n.toFixed(1)),color:'#7effb1',ttl:.85,max:.85});
+}
+function nearest(u,range=Infinity){
+ let result=null,best=range;
+ for(const v of units){if(v===u||v.team===u.team||!live(v))continue;const d=distance(u,v);if(d<=best){best=d;result=v}}
+ return result;
+}
+function forward(u,v){return (v.x-u.x)*u.vx+(v.y-u.y)*u.vy>=0}
+function knockback(source,target){
+ if(target.train)return;
+ let dx=target.x-source.x,dy=target.y-source.y,d=Math.hypot(dx,dy);
+ if(d<EPS){dx=source.vx;dy=source.vy;d=Math.hypot(dx,dy)||1}
+ target.push={source,vx:100*dx/d,vy:100*dy/d};
+}
+function moveUnits(dt){
+ for(const u of units){
+  if(!live(u)||u.train)continue;
+  if(u.push){
+   const p=u.push,nx=u.x+p.vx*dt,ny=u.y+p.vy*dt;
+   if(nx<=u.r||nx>=W-u.r||ny<=u.r||ny>=W-u.r){
+    u.x=clamp(nx,u.r,W-u.r);u.y=clamp(ny,u.r,W-u.r);u.push=null;
+    const d=Math.hypot(p.vx,p.vy);u.vx=p.vx/d*SPEED;u.vy=p.vy/d*SPEED;
+    damage(u,50,p.source);walls(u);
+   }else{u.x=nx;u.y=ny}
+  }else{u.x+=u.vx*dt;u.y+=u.vy*dt;walls(u)}
  }
- running=true;$('state').textContent='전투 중';$('log').textContent=mode==='boss'?'보스전 시작':'팀 대 팀 전투 시작';
- last=performance.now();draw();raf=requestAnimationFrame(loop);
-}
-function bounce(u,nx,ny){
- const speed=Math.hypot(u.vx,u.vy)||SPEED, dot=u.vx*nx+u.vy*ny;
- let rx=u.vx-2*dot*nx, ry=u.vy-2*dot*ny;
- const angle=rand(-Math.PI/6,Math.PI/6),c=Math.cos(angle),s=Math.sin(angle);
- const x=rx*c-ry*s,y=rx*s+ry*c,mag=Math.hypot(x,y)||1;
- u.vx=x/mag*speed;u.vy=y/mag*speed;
-}
-function resolveWalls(u){
- if(u.x-u.r<0){u.x=u.r;bounce(u,1,0)} else if(u.x+u.r>W){u.x=W-u.r;bounce(u,-1,0)}
- if(u.y-u.r<0){u.y=u.r;bounce(u,0,1)} else if(u.y+u.r>W){u.y=W-u.r;bounce(u,0,-1)}
 }
 function resolvePairs(){
- // 공간 해시: 개체 수가 늘어도 전체 쌍 비교를 피함
- const cell=1,grid=new Map();
- for(const u of units){const k=Math.floor(u.x/cell)+','+Math.floor(u.y/cell);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(u)}
- const seen=new Set();
- for(const u of units){
+ // Largest possible diameter is 4; querying neighbouring cells therefore includes bosses.
+ const cell=4,grid=new Map(),active=units.filter(u=>live(u)&&normal(u));
+ for(const u of active){const k=Math.floor(u.x/cell)+','+Math.floor(u.y/cell);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(u)}
+ for(const u of active){
   const cx=Math.floor(u.x/cell),cy=Math.floor(u.y/cell);
-  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
-   for(const v of grid.get((cx+dx)+','+(cy+dy))||[]){
-    if(u===v||u.team===v.team)continue;
-    const key=u.id<v.id?u.id+':'+v.id:v.id+':'+u.id;if(seen.has(key))continue;seen.add(key);
-    let dxp=v.x-u.x,dyp=v.y-u.y,d=Math.hypot(dxp,dyp),min=u.r+v.r;
-    if(d>=min)continue;
-    if(d<1e-6){dxp=rand(-1,1);dyp=rand(-1,1);d=Math.hypot(dxp,dyp)}
-    const nx=dxp/d,ny=dyp/d,overlap=min-d;
-    u.x-=nx*overlap*.5;u.y-=ny*overlap*.5;v.x+=nx*overlap*.5;v.y+=ny*overlap*.5;
-    // 충돌 법선 기준 반사 후 ±30° 편차, 속력은 유지
-    bounce(u,-nx,-ny);bounce(v,nx,ny);
-    resolveWalls(u);resolveWalls(v);
+  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const v of grid.get((cx+dx)+','+(cy+dy))||[]){
+   if(v.id<=u.id||u.team===v.team)continue;
+   let x=v.x-u.x,y=v.y-u.y,d=Math.hypot(x,y),min=u.r+v.r;
+   if(d>=min)continue;
+   if(d<EPS){const a=rand(0,TAU);x=Math.cos(a);y=Math.sin(a);d=1e-6}
+   const norm=Math.hypot(x,y),nx=x/norm,ny=y/norm,overlap=min-d+.0001;
+   u.x-=nx*overlap*.5;u.y-=ny*overlap*.5;v.x+=nx*overlap*.5;v.y+=ny*overlap*.5;
+   angleBounce(u,-nx,-ny);angleBounce(v,nx,ny);walls(u);walls(v);
+  }
+ }
+}
+function farSide(target){
+ const sides=[{x:0,y:5,d:target.x},{x:10,y:5,d:10-target.x},{x:5,y:0,d:target.y},{x:5,y:10,d:10-target.y}];
+ const max=Math.max(...sides.map(s=>s.d)),choices=sides.filter(s=>Math.abs(s.d-max)<EPS);
+ return choices[Math.floor(Math.random()*choices.length)];
+}
+function launchTrain(owner,target){
+ const origin=farSide(target),dx=target.x-origin.x,dy=target.y-origin.y,d=Math.hypot(dx,dy)||1,nx=dx/d,ny=dy/d;
+ const standard=Math.random()<.5,width=standard?2.5:2,sign=Math.random()<.5?-1:1;
+ // Standard gauge uses a smooth 3-cell wavelength; the curve crosses the aimed point.
+ const path=[{x:origin.x,y:origin.y}];
+ const length=d+3;
+ for(let s=.15;s<length+.15;s+=.15){
+  const along=Math.min(s,length),bend=standard?sign*.9*Math.sin(along*Math.PI/3)*Math.sin(Math.PI*Math.min(along/d,1)):0;
+  path.push({x:origin.x+nx*along-ny*bend,y:origin.y+ny*along+nx*bend});
+ }
+ trains.push({owner,standard,width,path,index:1,x:origin.x,y:origin.y,angle:Math.atan2(ny,nx),state:'approach',passengers:[],wait:0,opposite:Math.random()<.5});
+ $('log').textContent='타마코 · 소비에트 트레인 ('+(standard?'표준궤':'광궤')+')';
+}
+function segmentDistance(x,y,ax,ay,bx,by){
+ const dx=bx-ax,dy=by-ay,t=clamp(((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1),0,1);
+ return Math.hypot(x-ax-dx*t,y-ay-dy*t);
+}
+function capture(t,ax,ay,bx,by){
+ for(const u of units){
+  if(!live(u)||u.team===t.owner.team||u.train)continue;
+  // Swept width avoids tunnelling at 30 cells/sec, including larger boss radii.
+  if(segmentDistance(u.x,u.y,ax,ay,bx,by)>t.width/2+u.r)continue;
+  damage(u,100,t.owner);
+  if(live(u)){u.push=null;u.train=t;t.passengers.push(u)}
+ }
+ if(t.passengers.length){t.state='hold';t.wait=2;return true}
+ return false;
+}
+function carriage(t){
+ const n=t.passengers.length;
+ t.passengers.forEach((u,i)=>{
+  if(!live(u)||u.train!==t)return;
+  const off=(i-(n-1)/2)*.3;
+  u.x=clamp(t.x-Math.sin(t.angle)*off,u.r,W-u.r);u.y=clamp(t.y+Math.cos(t.angle)*off,u.r,W-u.r);
+ });
+}
+function destination(t){
+ const o=t.owner,dir=Math.atan2(o.vy,o.vx),r=Math.max(.5,...t.passengers.map(u=>u.r));
+ if(t.opposite)return{x:clamp(W-o.x,r,W-r),y:clamp(W-o.y,r,W-r)};
+ return{x:clamp(o.x+Math.cos(dir)*(o.r+r+.2),r,W-r),y:clamp(o.y+Math.sin(dir)*(o.r+r+.2),r,W-r)};
+}
+function release(t){
+ for(const u of t.passengers){if(u.train===t){u.train=null;u.vx=Math.cos(t.angle)*SPEED;u.vy=Math.sin(t.angle)*SPEED;walls(u)}}
+ t.state='done';
+}
+function updateTrains(dt){
+ for(const t of trains){
+  if(t.state==='approach'){
+   let remaining=30*dt;
+   while(remaining>EPS&&t.index<t.path.length&&t.state==='approach'){
+    const p=t.path[t.index],dx=p.x-t.x,dy=p.y-t.y,d=Math.hypot(dx,dy),ax=t.x,ay=t.y;
+    if(d<EPS){t.index++;continue}
+    const travel=Math.min(d,remaining);t.angle=Math.atan2(dy,dx);t.x+=dx/d*travel;t.y+=dy/d*travel;remaining-=travel;
+    if(capture(t,ax,ay,t.x,t.y))break;
+    if(travel>=d-EPS)t.index++;
+   }
+   if(t.state==='approach'&&t.index>=t.path.length)t.state='done';
+  }else if(t.state==='hold'){
+   t.wait-=dt;if(t.wait<=EPS){t.goal=destination(t);t.state='deliver'}
+  }else if(t.state==='deliver'){
+   const dx=t.goal.x-t.x,dy=t.goal.y-t.y,d=Math.hypot(dx,dy);
+   if(d<=30*dt+EPS){t.x=t.goal.x;t.y=t.goal.y;carriage(t);release(t)}
+   else{t.angle=Math.atan2(dy,dx);t.x+=dx/d*30*dt;t.y+=dy/d*30*dt}
+  }
+  if(t.state==='hold'||t.state==='deliver')carriage(t);
+ }
+ trains=trains.filter(t=>t.state!=='done');
+}
+function skills(dt){
+ for(const u of units){
+  if(!live(u)||u.boss)continue;
+  u.chargeTimer+=dt;while(u.chargeTimer>=2-EPS){u.chargeTimer-=2;u.charge+=2*Math.min(40,1.25*u.maxHp/Math.max(u.hp,EPS))}
+  u.boxCd=Math.max(0,u.boxCd-dt);u.trainCd=Math.max(0,u.trainCd-dt);u.shoutCd=Math.max(0,u.shoutCd-dt);
+ }
+ // Each unit has separate cooldowns; crowd control does not reset accumulated charge.
+ for(const u of units){
+  if(!live(u)||u.boss||!normal(u))continue;
+  if(u.boxCd<=EPS&&u.charge>EPS){
+   const target=nearest(u,3);
+   if(target){const amount=u.charge;u.charge=0;u.boxCd=3;const hit=damage(target,amount,u);heal(u,hit*.5);if(fx.length<500)fx.push({kind:'punch',x:target.x,y:target.y,ttl:.3,max:.3})}
+  }
+  if(u.trainCd<=EPS){const target=nearest(u);if(target){u.trainCd=12.5;launchTrain(u,target)}}
+  if(u.shoutCd<=EPS){
+   const targets=units.filter(v=>v.team!==u.team&&live(v)&&!v.train&&forward(u,v));
+   if(targets.length){u.shoutCd=7.5;const a=Math.atan2(u.vy,u.vx);if(fx.length<500)fx.push({kind:'wave',x:u.x,y:u.y,a,ttl:.5,max:.5});
+    for(const v of targets)knockback(u,v);$('log').textContent='타마코 · AHHHHHH';
    }
   }
  }
 }
+function step(dt){
+ elapsed+=dt;moveUnits(dt);resolvePairs();updateTrains(dt);skills(dt);
+ for(const f of fx)f.ttl-=dt;fx=fx.filter(f=>f.ttl>0);
+ const a=units.some(u=>u.team==='A'&&live(u)),b=units.some(u=>u.team==='B'&&live(u));
+ if(!a||!b){running=false;$('state').textContent=a?'A팀 승리':b?'B팀 승리':'무승부';$('log').textContent=$('state').textContent+' · '+elapsed.toFixed(1)+'초';$('pause').textContent='전투 종료'}
+}
+function stats(){
+ $('aliveA').textContent=units.filter(u=>u.team==='A'&&live(u)).length;
+ $('aliveB').textContent=units.filter(u=>u.team==='B'&&live(u)).length;
+}
 function loop(now){
- if(!running)return;const dt=Math.min((now-last)/1000,.04);last=now;elapsed+=dt;
- for(const u of units){u.x+=u.vx*dt;u.y+=u.vy*dt;resolveWalls(u)}
- resolvePairs();draw();
- const a=units.filter(u=>u.team==='A').length,b=units.filter(u=>u.team==='B').length;
- $('aliveA').textContent=a;$('aliveB').textContent=b;
- raf=requestAnimationFrame(loop);
+ if(!running)return;
+ acc+=Math.min((now-last)/1000,.25);last=now;
+ let count=0;while(running&&acc+EPS>=STEP&&count++<30){step(STEP);acc-=STEP}
+ stats();draw();if(running)raf=requestAnimationFrame(loop);
 }
 function draw(){
- const s=canvas.width/W;ctx.clearRect(0,0,900,900);
- ctx.strokeStyle='#183653';ctx.lineWidth=1;
- for(let i=0;i<=W;i++){ctx.beginPath();ctx.moveTo(i*s,0);ctx.lineTo(i*s,900);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i*s);ctx.lineTo(900,i*s);ctx.stroke()}
- ctx.strokeStyle='#5a87ae';ctx.lineWidth=5;ctx.strokeRect(2,2,896,896);
- for(const u of units){ctx.beginPath();ctx.arc(u.x*s,u.y*s,u.r*s,0,Math.PI*2);ctx.fillStyle=u.team==='A'?'#35b8ff':'#ff637d';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=u.boss?22:8;ctx.fill();ctx.shadowBlur=0;ctx.lineWidth=u.boss?7:3;ctx.strokeStyle=u.boss?'#ffe08a':'#eaf7ff';ctx.stroke();if(u.boss){ctx.fillStyle='#101c2a';ctx.font='bold 28px system-ui';ctx.textAlign='center';ctx.fillText('BOSS',u.x*s,u.y*s+9)}}
+ const s=canvas.width/W;ctx.clearRect(0,0,canvas.width,canvas.height);
+ ctx.save();ctx.scale(s,s);
+ ctx.strokeStyle='#183653';ctx.lineWidth=.012;
+ for(let i=0;i<=W;i++){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,W);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(W,i);ctx.stroke()}
+ ctx.strokeStyle='#5a87ae';ctx.lineWidth=.055;ctx.strokeRect(.025,.025,9.95,9.95);
+ for(const f of fx){
+  if(f.kind==='wave'){ctx.save();ctx.globalAlpha=f.ttl/f.max*.75;ctx.strokeStyle='#ff354d';ctx.lineWidth=.12;const p=1-f.ttl/f.max;for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(f.x,f.y,.55+p*10+i*.4,f.a-Math.PI/2,f.a+Math.PI/2);ctx.stroke()}ctx.restore()}
+ }
+ for(const u of units){
+  if(!live(u))continue;ctx.beginPath();ctx.arc(u.x,u.y,u.r,0,TAU);
+  ctx.fillStyle=u.boss?'#e27742':u.team==='A'?'#35b8ff':'#ff637d';ctx.fill();ctx.lineWidth=u.boss?.065:.035;ctx.strokeStyle='#eff7ff';ctx.stroke();
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#0d1c2c';ctx.font='bold '+(u.boss?.23:.18)+'px system-ui';ctx.fillText(u.boss?'BOSS':'타마코',u.x,u.y);
+  const barY=u.y-u.r-.13;ctx.fillStyle='#091221';ctx.fillRect(u.x-u.r,barY,u.r*2,.075);ctx.fillStyle='#6cf5a2';ctx.fillRect(u.x-u.r,barY,u.r*2*u.hp/u.maxHp,.075);
+  if(units.length<=24){ctx.font='.15px system-ui';ctx.fillStyle='#e5f4ff';ctx.fillText(Math.ceil(u.hp)+' / '+u.maxHp,u.x,barY-.12);if(!u.boss){ctx.fillStyle='#ffdb7d';ctx.fillText('🥊 '+u.charge.toFixed(1),u.x,u.y+u.r+.13)}}
+ }
+ for(const t of trains){
+  ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.angle);ctx.fillStyle=t.standard?'#976bfc':'#c23550';ctx.strokeStyle='#ffd57b';ctx.lineWidth=.05;
+  ctx.fillRect(-.85,-t.width/2,1.7,t.width);ctx.strokeRect(-.85,-t.width/2,1.7,t.width);
+  ctx.fillStyle='#151c2d';ctx.fillRect(.35,-t.width*.36,.36,t.width*.72);ctx.fillStyle='#f8f1dc';ctx.font='bold .19px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t.standard?'표준궤':'광궤',-.14,0);ctx.restore();
+  for(const u of t.passengers){if(live(u)&&u.train===t){ctx.beginPath();ctx.arc(u.x,u.y,Math.min(u.r,.34),0,TAU);ctx.fillStyle=u.team==='A'?'#35b8ff':'#ff637d';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=.03;ctx.stroke()}}
+ }
+ for(const f of fx){ctx.save();ctx.globalAlpha=f.ttl/f.max;if(f.kind==='text'){ctx.font='bold .23px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=f.color;ctx.fillText(f.text,f.x,clamp(f.y-(1-f.ttl/f.max)*.5,.15,9.85))}else if(f.kind==='punch'){ctx.font='.55px system-ui';ctx.textAlign='center';ctx.fillText('🥊',f.x,f.y)}ctx.restore()}
+ ctx.restore();
 }
+$('mode').onchange=()=>{$('countB').disabled=$('mode').value==='boss';$('bossSize').disabled=$('mode').value!=='boss'};$('mode').onchange();
 $('start').onclick=setup;
-$('pause').onclick=()=>{running=!running;$('state').textContent=running?'전투 중':'일시정지';if(running){last=performance.now();raf=requestAnimationFrame(loop)}else cancelAnimationFrame(raf)};
-$('reset').onclick=()=>{running=false;cancelAnimationFrame(raf);units=[];draw();$('aliveA').textContent='0';$('aliveB').textContent='0';$('state').textContent='대기 중';$('log').textContent='초기화 완료'};
+$('pause').onclick=()=>{if(!started||!units.some(u=>u.team==='A'&&live(u))||!units.some(u=>u.team==='B'&&live(u)))return;running=!running;$('state').textContent=running?'전투 중':'일시정지';$('pause').textContent=running?'일시정지':'재개';if(running){last=performance.now();raf=requestAnimationFrame(loop)}else cancelAnimationFrame(raf)};
+$('reset').onclick=()=>{running=started=false;cancelAnimationFrame(raf);units=[];trains=[];fx=[];acc=elapsed=0;stats();draw();$('state').textContent='대기 중';$('pause').textContent='일시정지';$('log').textContent='초기화 완료'};
 draw();
 })();
 </script></body></html>
