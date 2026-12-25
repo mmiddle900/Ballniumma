@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>볼파이트</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#07111f;color:#e8f3ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 20%,#142d4a,#07111f 65%);display:flex;justify-content:center}
+main{width:min(100%,1000px);padding:16px;display:grid;gap:12px;align-content:start}
+header,.panel{background:#0c1b2d;border:1px solid #24415f;border-radius:14px;padding:14px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}small,.muted{color:#91abc5}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+label{display:grid;gap:5px;font-size:12px;color:#a9c0d8}
+input,select,button{font:inherit;color:#e8f3ff;background:#122942;border:1px solid #345574;border-radius:8px;padding:9px}
+input{width:82px}button{cursor:pointer;font-weight:700}button.primary{background:#1764a5;border-color:#3c9ce8}
+canvas{width:100%;aspect-ratio:1;max-height:min(70vh,720px);display:block;background:#071526;border:1px solid #315477;border-radius:12px;touch-action:manipulation}
+.stats{display:flex;gap:18px;flex-wrap:wrap;font-size:13px}
+@media(min-width:760px){.layout{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:12px}.side{display:grid;gap:12px;align-content:start}}
+</style>
+</head>
+<body><main>
+<header><div><h1>볼파이트 <small>v0.1.0 · 전투 엔진 프로토타입</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
+<section class="layout">
+<div class="panel"><canvas id="arena" width="900" height="900" aria-label="10 곱하기 10 전투 아레나"></canvas></div>
+<div class="side">
+<section class="panel"><div class="controls">
+<label>팀 A 인원<input id="countA" type="number" min="1" max="90" value="1"></label>
+<label>팀 B 인원<input id="countB" type="number" min="1" max="90" value="1"></label>
+<label>전투 유형<select id="mode"><option value="team">팀 대 팀</option><option value="boss">보스전</option></select></label>
+<label>보스 크기(칸)<input id="bossSize" type="number" min="1" max="4" step=".5" value="2"></label>
+</div><div class="controls" style="margin-top:12px"><button class="primary" id="start">전투 시작</button><button id="pause">일시정지</button><button id="reset">초기화</button></div></section>
+<section class="panel"><b>현재 규칙</b><p class="muted">맵 10×10칸 · 일반 캐릭터 지름 1칸 · 이동 속도 초당 6칸</p><p class="muted">시작 방향은 무작위. 벽 또는 상대와 충돌하면 진행 방향을 기준으로 ±30° 범위에서 반사 방향을 선택합니다.</p><p class="muted">팀당 최대 90개체까지 생성할 수 있으며, 보스전은 별도 크기의 보스 개체를 지원합니다.</p></section>
+<section class="panel"><b>전투 로그</b><p id="log" class="muted">전투 시작을 눌러 시뮬레이션하세요.</p></section>
+</div></section>
+</main>
+<script>
+(()=>{
+const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+const W=10, SPEED=6, R=.5;
+let units=[],running=false,last=0,raf=0,elapsed=0,mode='team';
+const rand=(a,b)=>a+Math.random()*(b-a);
+function makeUnit(team,x,y,r=R,boss=false){const a=rand(0,Math.PI*2);return{x,y,vx:Math.cos(a)*SPEED,vy:Math.sin(a)*SPEED,r,team,boss,hp:boss?10000:1000,id:Math.random()}}
+function setup(){
+ cancelAnimationFrame(raf);units=[];elapsed=0;mode=$('mode').value;
+ const a=Math.max(1,Math.min(90,Number($('countA').value)||1)),b=Math.max(1,Math.min(90,Number($('countB').value)||1));
+ $('countA').value=a;$('countB').value=b;
+ if(mode==='boss'){
+  for(let i=0;i<a;i++)units.push(makeUnit('A',rand(1,3),rand(1,9)));
+  const br=Math.max(1,Math.min(4,Number($('bossSize').value)||2))/2;
+  units.push(makeUnit('B',8,5,br,true));
+ }else{
+  for(let i=0;i<a;i++)units.push(makeUnit('A',rand(.7,3.5),rand(.7,9.3)));
+  for(let i=0;i<b;i++)units.push(makeUnit('B',rand(6.5,9.3),rand(.7,9.3)));
+ }
+ running=true;$('state').textContent='전투 중';$('log').textContent=mode==='boss'?'보스전 시작':'팀 대 팀 전투 시작';
+ last=performance.now();draw();raf=requestAnimationFrame(loop);
+}
+function bounce(u,nx,ny){
+ const speed=Math.hypot(u.vx,u.vy)||SPEED, dot=u.vx*nx+u.vy*ny;
+ let rx=u.vx-2*dot*nx, ry=u.vy-2*dot*ny;
+ const angle=rand(-Math.PI/6,Math.PI/6),c=Math.cos(angle),s=Math.sin(angle);
+ const x=rx*c-ry*s,y=rx*s+ry*c,mag=Math.hypot(x,y)||1;
+ u.vx=x/mag*speed;u.vy=y/mag*speed;
+}
+function resolveWalls(u){
+ if(u.x-u.r<0){u.x=u.r;bounce(u,1,0)} else if(u.x+u.r>W){u.x=W-u.r;bounce(u,-1,0)}
+ if(u.y-u.r<0){u.y=u.r;bounce(u,0,1)} else if(u.y+u.r>W){u.y=W-u.r;bounce(u,0,-1)}
+}
+function resolvePairs(){
+ // 공간 해시: 개체 수가 늘어도 전체 쌍 비교를 피함
+ const cell=1,grid=new Map();
+ for(const u of units){const k=Math.floor(u.x/cell)+','+Math.floor(u.y/cell);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(u)}
+ const seen=new Set();
+ for(const u of units){
+  const cx=Math.floor(u.x/cell),cy=Math.floor(u.y/cell);
+  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+   for(const v of grid.get((cx+dx)+','+(cy+dy))||[]){
+    if(u===v||u.team===v.team)continue;
+    const key=u.id<v.id?u.id+':'+v.id:v.id+':'+u.id;if(seen.has(key))continue;seen.add(key);
+    let dxp=v.x-u.x,dyp=v.y-u.y,d=Math.hypot(dxp,dyp),min=u.r+v.r;
+    if(d>=min)continue;
+    if(d<1e-6){dxp=rand(-1,1);dyp=rand(-1,1);d=Math.hypot(dxp,dyp)}
+    const nx=dxp/d,ny=dyp/d,overlap=min-d;
+    u.x-=nx*overlap*.5;u.y-=ny*overlap*.5;v.x+=nx*overlap*.5;v.y+=ny*overlap*.5;
+    // 충돌 법선 기준 반사 후 ±30° 편차, 속력은 유지
+    bounce(u,-nx,-ny);bounce(v,nx,ny);
+    resolveWalls(u);resolveWalls(v);
+   }
+  }
+ }
+}
+function loop(now){
+ if(!running)return;const dt=Math.min((now-last)/1000,.04);last=now;elapsed+=dt;
+ for(const u of units){u.x+=u.vx*dt;u.y+=u.vy*dt;resolveWalls(u)}
+ resolvePairs();draw();
+ const a=units.filter(u=>u.team==='A').length,b=units.filter(u=>u.team==='B').length;
+ $('aliveA').textContent=a;$('aliveB').textContent=b;
+ raf=requestAnimationFrame(loop);
+}
+function draw(){
+ const s=canvas.width/W;ctx.clearRect(0,0,900,900);
+ ctx.strokeStyle='#183653';ctx.lineWidth=1;
+ for(let i=0;i<=W;i++){ctx.beginPath();ctx.moveTo(i*s,0);ctx.lineTo(i*s,900);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i*s);ctx.lineTo(900,i*s);ctx.stroke()}
+ ctx.strokeStyle='#5a87ae';ctx.lineWidth=5;ctx.strokeRect(2,2,896,896);
+ for(const u of units){ctx.beginPath();ctx.arc(u.x*s,u.y*s,u.r*s,0,Math.PI*2);ctx.fillStyle=u.team==='A'?'#35b8ff':'#ff637d';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=u.boss?22:8;ctx.fill();ctx.shadowBlur=0;ctx.lineWidth=u.boss?7:3;ctx.strokeStyle=u.boss?'#ffe08a':'#eaf7ff';ctx.stroke();if(u.boss){ctx.fillStyle='#101c2a';ctx.font='bold 28px system-ui';ctx.textAlign='center';ctx.fillText('BOSS',u.x*s,u.y*s+9)}}
+}
+$('start').onclick=setup;
+$('pause').onclick=()=>{running=!running;$('state').textContent=running?'전투 중':'일시정지';if(running){last=performance.now();raf=requestAnimationFrame(loop)}else cancelAnimationFrame(raf)};
+$('reset').onclick=()=>{running=false;cancelAnimationFrame(raf);units=[];draw();$('aliveA').textContent='0';$('aliveB').textContent='0';$('state').textContent='대기 중';$('log').textContent='초기화 완료'};
+draw();
+})();
+</script></body></html>
