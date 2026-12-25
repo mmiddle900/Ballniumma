@@ -20,7 +20,7 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 </style>
 </head>
 <body><main>
-<header><div><h1>볼파이트 <small>v0.1.5 · 피격 연출</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
+<header><div><h1>볼파이트 <small>v0.1.6 · 레일 예고 및 복싱캣 모션</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
 <section class="layout">
 <div class="panel"><canvas id="arena" width="900" height="900" aria-label="10 곱하기 10 전투 아레나"></canvas></div>
 <div class="side">
@@ -30,7 +30,7 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 <label>전투 유형<select id="mode"><option value="team">팀 대 팀</option><option value="boss">보스전</option></select></label>
 <label>보스 크기(칸)<input id="bossSize" type="number" min="1" max="4" step=".5" value="2"></label>
 </div><div class="controls" style="margin-top:12px"><button class="primary" id="start">전투 시작</button><button id="pause">일시정지</button><button id="reset">초기화</button></div></section>
-<section class="panel"><b>현재 규칙</b><p class="muted">맵 10×10칸 · 일반 캐릭터 지름 1칸 · 이동 속도 초당 6칸</p><p class="muted">시작 방향은 무작위. 벽 또는 상대와 충돌하면 진행 방향을 기준으로 ±30° 범위에서 반사 방향을 선택합니다.</p><p class="muted">팀당 최대 90개체 · 보스전은 기본 테스트 보스와 대결합니다.</p><hr><b>타마코 · HP 1500</b><p class="muted">🥊 복싱캣: 2초마다 충전 · 반경 3칸 · 3초 쿨타임 · 전량 피해 · 50% 회복</p><p class="muted">🚆 소비에트 트레인: 12.5초 · 광궤/표준궤 · 피해 100 · 속도 30칸/s · 1.5×4.5칸 연결 열차 · 적중 후 맵 밖 회차</p><p class="muted">AHHHHHH: 7.5초 · 전방 넉백 100칸/s · 벽 충돌 피해 50</p></section>
+<section class="panel"><b>현재 규칙</b><p class="muted">맵 10×10칸 · 일반 캐릭터 지름 1칸 · 이동 속도 초당 6칸</p><p class="muted">시작 방향은 무작위. 벽 또는 상대와 충돌하면 진행 방향을 기준으로 ±30° 범위에서 반사 방향을 선택합니다.</p><p class="muted">팀당 최대 90개체 · 보스전은 기본 테스트 보스와 대결합니다.</p><hr><b>타마코 · HP 1500</b><p class="muted">🥊 복싱캣: 2초마다 충전 · 반경 3칸 · 3초 쿨타임 · 전량 피해 · 50% 회복</p><p class="muted">🚆 소비에트 트레인: 12.5초 · 광궤/표준궤 · 피해 100 · 속도 30칸/s · 1초 전 레일 예고 · 적중 후 맵 밖 회차</p><p class="muted">AHHHHHH: 7.5초 · 전방 넉백 100칸/s · 벽 충돌 피해 50</p></section>
 <section class="panel"><b>전투 로그</b><p id="log" class="muted">팀 인원을 설정하고 전투를 시작하세요.</p></section>
 </div></section>
 </main>
@@ -41,13 +41,13 @@ const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d'),$=id=>
 const W=10,SPEED=6,R=.5,STEP=1/120,TAU=Math.PI*2,EPS=1e-6,VIEW_MARGIN=1.65,TRAIN_MODEL_WIDTH=1.5,TRAIN_MODEL_LENGTH=4.5,OUTSIDE_MARGIN=VIEW_MARGIN+Math.hypot(TRAIN_MODEL_LENGTH/2,TRAIN_MODEL_WIDTH/2)+.25;
 let units=[],trains=[],fx=[],running=false,started=false,finished=false,raf=0,last=0,acc=0,elapsed=0,mode='team',nextId=0;
 let hitStopRemaining=0,hitStopRequest=0,hitStopRecovery=0,shakePower=0,shakeClock=0;
-const HITSTOP_THRESHOLD=40,HITSTOP_MAX=.12,SHAKE_MAX=.24;
+const HITSTOP_THRESHOLD=40,HITSTOP_MAX=.30,SHAKE_MAX=.60;
 const rand=(a,b)=>a+Math.random()*(b-a),clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const live=u=>u.hp>EPS,normal=u=>!u.train&&!u.push,onArena=u=>u.x>=0&&u.x<=W&&u.y>=0&&u.y<=W;
 function makeUnit(team,x,y,r=R,boss=false){
  const a=rand(0,TAU),hp=boss?10000:1500;
  return {id:++nextId,x,y,r,team,boss,hp,maxHp:hp,vx:Math.cos(a)*SPEED,vy:Math.sin(a)*SPEED,
- charge:0,chargeTimer:0,boxCd:3,trainCd:12.5,shoutCd:7.5,train:null,push:null,damage:0,healing:0};
+ charge:0,chargeTimer:0,boxCd:3,trainCd:12.5,shoutCd:7.5,trainPlan:null,train:null,push:null,damage:0,healing:0};
 }
 function spawn(team,n){
  for(let i=0;i<n;i++){
@@ -85,8 +85,8 @@ function walls(u){
 }
 function impact(amount){
  // The strongest hit in a frame wins rather than adding hundreds of overlapping effects.
- shakePower=Math.max(shakePower,Math.min(SHAKE_MAX,amount*.001));
- if(amount>HITSTOP_THRESHOLD&&hitStopRecovery<=EPS)hitStopRequest=Math.max(hitStopRequest,Math.min(HITSTOP_MAX,amount*.0007));
+ shakePower=Math.max(shakePower,Math.min(SHAKE_MAX,amount*.0025));
+ if(amount>HITSTOP_THRESHOLD&&hitStopRecovery<=EPS)hitStopRequest=Math.max(hitStopRequest,Math.min(HITSTOP_MAX,amount*.00175));
 }
 function damage(target,amount,source){
  if(!live(target)||amount<=0)return 0;
@@ -148,8 +148,9 @@ function farSide(target){
  const max=Math.max(...sides.map(s=>s.d)),choices=sides.filter(s=>Math.abs(s.d-max)<EPS);
  return choices[Math.floor(Math.random()*choices.length)];
 }
-function launchTrain(owner,target){
- const origin=farSide(target),dx=target.x-origin.x,dy=target.y-origin.y,d=Math.hypot(dx,dy)||1,nx=dx/d,ny=dy/d;
+function scheduleTrain(owner,target){
+ const aim={x:target.x,y:target.y}; // immutable target-position snapshot, exactly one second before firing
+ const origin=farSide(aim),dx=aim.x-origin.x,dy=aim.y-origin.y,d=Math.hypot(dx,dy)||1,nx=dx/d,ny=dy/d;
  const standard=Math.random()<.5,width=standard?2.5:2,sign=Math.random()<.5?-1:1;
  // Standard gauge uses a smooth 3-cell wavelength; the curve crosses the aimed point.
  const path=[{x:origin.x,y:origin.y}];
@@ -158,8 +159,9 @@ function launchTrain(owner,target){
   const along=Math.min(s,length),bend=standard?sign*.9*Math.sin(along*Math.PI/3)*Math.sin(Math.PI*Math.min(along/d,1)):0;
   path.push({x:origin.x+nx*along-ny*bend,y:origin.y+ny*along+nx*bend});
  }
- trains.push({owner,standard,width,path,index:1,x:origin.x,y:origin.y,angle:Math.atan2(ny,nx),state:'approach',passengers:[],impactElapsed:0,trail:[],opposite:Math.random()<.5});
- $('log').textContent='타마코 · 소비에트 트레인 ('+(standard?'표준궤':'광궤')+')';
+ const t={owner,standard,width,path,aim,index:1,x:origin.x,y:origin.y,angle:Math.atan2(ny,nx),state:'warning',warning:1,passengers:[],impactElapsed:0,trail:[],opposite:Math.random()<.5};
+ t.rail=buildRail(path,standard);owner.trainPlan=t;owner.trainCd=Math.max(owner.trainCd,1);trains.push(t);
+ $('log').textContent='소비에트 트레인 · 레일 설치 ('+(standard?'표준궤':'광궤')+')';
 }
 function segmentDistance(x,y,ax,ay,bx,by){
  const dx=bx-ax,dy=by-ay,t=clamp(((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1),0,1);
@@ -219,6 +221,17 @@ function release(t){
 }
 function updateTrains(dt){
  for(const t of trains){
+  if(t.state==='warning'){
+   if(!live(t.owner)){t.state='done';t.owner.trainPlan=null;continue}
+   t.warning-=dt;
+   if(t.warning<=EPS){
+    t.state='approach';t.owner.trainPlan=null;
+    // skills() subtracts dt later in the same tick. Preserve exact 12.5s launch interval.
+    t.owner.trainCd=12.5+dt;
+    $('log').textContent='타마코 · 소비에트 트레인 ('+(t.standard?'표준궤':'광궤')+')';
+   }
+   continue; // no motion/hit until one full second of rail warning has elapsed
+  }
   if(t.state==='approach'){
    let remaining=30*dt;
    while(remaining>EPS&&t.index<t.path.length&&t.state==='approach'){
@@ -262,9 +275,12 @@ function skills(dt){
   if(!live(u)||u.boss||!normal(u))continue;
   if(u.boxCd<=EPS&&u.charge>EPS){
    const target=nearest(u,3);
-   if(target){const amount=u.charge;u.charge=0;u.boxCd=3;const hit=damage(target,amount,u);heal(u,hit*.5);if(fx.length<500)fx.push({kind:'punch',x:target.x,y:target.y,ttl:.3,max:.3})}
+   if(target){const amount=u.charge;u.charge=0;u.boxCd=3;const hit=damage(target,amount,u);heal(u,hit*.5);if(fx.length<500){
+     const a=Math.atan2(target.y-u.y,target.x-u.x);
+     fx.push({kind:'punch',fromX:u.x+Math.cos(a)*u.r*.6,fromY:u.y+Math.sin(a)*u.r*.6,x:target.x,y:target.y,a,team:u.team,visualAge:0,ttl:.32,max:.32})
+    }}
   }
-  if(u.trainCd<=EPS){const target=nearest(u);if(target){u.trainCd=12.5;launchTrain(u,target)}}
+  if(u.trainCd<=1+EPS&&!u.trainPlan){const target=nearest(u);if(target)scheduleTrain(u,target)}
   if(u.shoutCd<=EPS){
    const targets=units.filter(v=>v.team!==u.team&&live(v)&&!v.train&&forward(u,v));
    if(targets.length){u.shoutCd=7.5;const a=Math.atan2(u.vy,u.vx);if(fx.length<500)fx.push({kind:'wave',x:u.x,y:u.y,a,ttl:.5,max:.5});
@@ -288,6 +304,8 @@ function loop(now){
  let frame=Math.max(0,Math.min((now-last)/1000,.25));last=now;
  // Shake decays in real time, including during hit-stop; no simulation RNG is used.
  shakeClock+=frame;shakePower*=Math.exp(-frame*13);
+ // The glove animation is cosmetic and remains readable during the gameplay freeze.
+ for(const f of fx)if(f.kind==='punch')f.visualAge=Math.min(f.max,f.visualAge+frame);
  if(shakePower<.001)shakePower=0;
  if(running){
   // Consume frozen wall-clock time without advancing characters, trains, charge or cooldowns.
@@ -311,7 +329,7 @@ function loop(now){
  }
  stats();draw();
  // Let the final impact settle after a win without simulating further attacks.
- if(running||(finished&&shakePower>0))raf=requestAnimationFrame(loop);
+ if(running||(finished&&(shakePower>0||fx.some(f=>f.kind==='punch'&&f.visualAge<f.max))))raf=requestAnimationFrame(loop);
 }
 function roundedPath(x,y,w,h,r){
  r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();
@@ -396,6 +414,40 @@ function drawTrainModel(t){
  // Rear tail lamps.
  for(const y of [-.42,.42])disc(-2.20,y,.055,'#ef6260','#392229');
 }
+function buildRail(path,standard){
+ const samples=path.filter((_,i)=>i%3===0||i===path.length-1),half=standard?.37:.52;
+ return samples.map((p,i)=>{
+  const a=samples[Math.max(0,i-1)],b=samples[Math.min(samples.length-1,i+1)],d=Math.hypot(b.x-a.x,b.y-a.y)||1;
+  const nx=-(b.y-a.y)/d,ny=(b.x-a.x)/d;
+  return {lx:p.x+nx*half,ly:p.y+ny*half,rx:p.x-nx*half,ry:p.y-ny*half,tx1:p.x+nx*(half+.19),ty1:p.y+ny*(half+.19),tx2:p.x-nx*(half+.19),ty2:p.y-ny*(half+.19)};
+ });
+}
+function drawRails(t){
+ const rail=t.rail;if(!rail||rail.length<2)return;
+ ctx.save();ctx.beginPath();ctx.rect(0,0,W,W);ctx.clip();
+ ctx.globalAlpha=t.state==='warning'?.85:.55;ctx.lineCap='round';ctx.lineJoin='round';
+ // Cross ties and two continuous metal rails follow exactly the sampled train route.
+ ctx.beginPath();for(const p of rail){ctx.moveTo(p.tx1,p.ty1);ctx.lineTo(p.tx2,p.ty2)}ctx.strokeStyle='#827468';ctx.lineWidth=.12;ctx.stroke();
+ ctx.beginPath();for(let i=0;i<rail.length;i++){const p=rail[i];if(i===0)ctx.moveTo(p.lx,p.ly);else ctx.lineTo(p.lx,p.ly)}
+ for(let i=0;i<rail.length;i++){const p=rail[i];if(i===0)ctx.moveTo(p.rx,p.ry);else ctx.lineTo(p.rx,p.ry)}
+ ctx.strokeStyle='#202b32';ctx.lineWidth=.105;ctx.stroke();ctx.strokeStyle=t.state==='warning'?'#f5d58b':'#a8b8c4';ctx.lineWidth=.052;ctx.stroke();ctx.restore();
+}
+function drawPunch(f){
+ if(f.visualAge>=f.max)return;
+ const progress=clamp(f.visualAge/.125,0,1),eased=1-Math.pow(1-progress,2),fade=clamp((f.max-f.visualAge)/.10,0,1);
+ const x=f.fromX+(f.x-f.fromX)*eased,y=f.fromY+(f.y-f.fromY)*eased;
+ ctx.save();ctx.translate(x,y);ctx.rotate(f.a);ctx.globalAlpha=fade;
+ // Speed marks trail the flying glove. The hit itself keeps its existing immediate damage rule.
+ const base=f.team==='A'?'#4ea9f8':'#e94759',highlight=f.team==='A'?'#a8daff':'#ff9fa5';
+ ctx.globalAlpha=fade*.65;for(let i=0;i<3;i++)metalLine(-.75+i*.08,-.17+i*.17,-.33,-.17+i*.17,highlight,.047);
+ ctx.globalAlpha=fade;
+ metalShape(-.36,-.18,.25,.36,.05,'#293241','#101921');
+ metalShape(-.11,-.27,.51,.54,.17,base,'#1a2635');
+ disc(.03,.19,.15,base,'#233042');
+ metalLine(.01,-.20,.25,-.20,highlight,.055);
+ for(let i=0;i<3;i++)metalLine(.18+i*.065,-.09,.18+i*.065,.10,'#243241',.021);
+ ctx.restore();
+}
 function draw(){
  const s=canvas.width/(W+2*VIEW_MARGIN);ctx.clearRect(0,0,canvas.width,canvas.height);
  ctx.fillStyle='#030c17';ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -407,6 +459,7 @@ function draw(){
  ctx.strokeStyle='#183653';ctx.lineWidth=.012;
  for(let i=0;i<=W;i++){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,W);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(W,i);ctx.stroke()}
  ctx.strokeStyle='#5a87ae';ctx.lineWidth=.055;ctx.strokeRect(.025,.025,9.95,9.95);
+ for(const t of trains)if(t.state==='warning'||t.state==='approach')drawRails(t);
  for(const f of fx){
   if(f.kind==='wave'){ctx.save();ctx.globalAlpha=f.ttl/f.max*.75;ctx.strokeStyle='#ff354d';ctx.lineWidth=.12;const p=1-f.ttl/f.max;for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(f.x,f.y,.55+p*10+i*.4,f.a-Math.PI/2,f.a+Math.PI/2);ctx.stroke()}ctx.restore()}
  }
@@ -419,7 +472,7 @@ function draw(){
  }
  for(const t of trains){
   // Outside waiting is invisible. Draw the returning body, passengers and trail ONLY within the arena.
-  if(t.state==='outside')continue;
+  if(t.state==='outside'||t.state==='warning')continue;
   ctx.save();
   if(t.state==='deliver'){ctx.beginPath();ctx.rect(0,0,W,W);ctx.clip()}
   if(t.trail.length>1){ctx.save();ctx.globalAlpha=.25;ctx.strokeStyle=t.standard?'#b79aff':'#fd5875';ctx.lineWidth=.18;ctx.lineCap='round';ctx.beginPath();for(let i=0;i<t.trail.length;i++){const p=t.trail[i];if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)}ctx.stroke();ctx.restore()}
@@ -427,7 +480,7 @@ function draw(){
   for(const u of t.passengers){if(live(u)&&u.train===t){ctx.beginPath();ctx.arc(u.x,u.y,Math.min(u.r,.23),0,TAU);ctx.fillStyle=u.team==='A'?'#35b8ff':'#ff637d';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=.03;ctx.stroke()}}
   ctx.restore();
  }
- for(const f of fx){ctx.save();ctx.globalAlpha=f.ttl/f.max;if(f.kind==='text'){ctx.font='bold .23px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=f.color;ctx.fillText(f.text,f.x,clamp(f.y-(1-f.ttl/f.max)*.5,.15,9.85))}else if(f.kind==='punch'){ctx.font='.55px system-ui';ctx.textAlign='center';ctx.fillText('🥊',f.x,f.y)}ctx.restore()}
+ for(const f of fx){ctx.save();ctx.globalAlpha=f.ttl/f.max;if(f.kind==='text'){ctx.font='bold .23px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=f.color;ctx.fillText(f.text,f.x,clamp(f.y-(1-f.ttl/f.max)*.5,.15,9.85))}else if(f.kind==='punch'){drawPunch(f)}ctx.restore()}
  ctx.restore();
 }
 $('mode').onchange=()=>{$('countB').disabled=$('mode').value==='boss';$('bossSize').disabled=$('mode').value!=='boss'};$('mode').onchange();
