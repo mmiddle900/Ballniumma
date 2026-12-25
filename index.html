@@ -20,7 +20,7 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 </style>
 </head>
 <body><main>
-<header><div><h1>볼파이트 <small>v0.1.4 · 열차 모델 개선</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
+<header><div><h1>볼파이트 <small>v0.1.5 · 피격 연출</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
 <section class="layout">
 <div class="panel"><canvas id="arena" width="900" height="900" aria-label="10 곱하기 10 전투 아레나"></canvas></div>
 <div class="side">
@@ -39,7 +39,9 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 "use strict";
 const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d'),$=id=>document.getElementById(id);
 const W=10,SPEED=6,R=.5,STEP=1/120,TAU=Math.PI*2,EPS=1e-6,VIEW_MARGIN=1.65,TRAIN_MODEL_WIDTH=1.5,TRAIN_MODEL_LENGTH=4.5,OUTSIDE_MARGIN=VIEW_MARGIN+Math.hypot(TRAIN_MODEL_LENGTH/2,TRAIN_MODEL_WIDTH/2)+.25;
-let units=[],trains=[],fx=[],running=false,started=false,raf=0,last=0,acc=0,elapsed=0,mode='team',nextId=0;
+let units=[],trains=[],fx=[],running=false,started=false,finished=false,raf=0,last=0,acc=0,elapsed=0,mode='team',nextId=0;
+let hitStopRemaining=0,hitStopRequest=0,hitStopRecovery=0,shakePower=0,shakeClock=0;
+const HITSTOP_THRESHOLD=40,HITSTOP_MAX=.12,SHAKE_MAX=.24;
 const rand=(a,b)=>a+Math.random()*(b-a),clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const live=u=>u.hp>EPS,normal=u=>!u.train&&!u.push,onArena=u=>u.x>=0&&u.x<=W&&u.y>=0&&u.y<=W;
 function makeUnit(team,x,y,r=R,boss=false){
@@ -58,8 +60,9 @@ function spawn(team,n){
   units.push(makeUnit(team,x,y));
  }
 }
+function resetImpact(){hitStopRemaining=hitStopRequest=hitStopRecovery=shakePower=shakeClock=0;finished=false}
 function setup(){
- cancelAnimationFrame(raf);units=[];trains=[];fx=[];elapsed=acc=0;nextId=0;mode=$('mode').value;
+ cancelAnimationFrame(raf);units=[];trains=[];fx=[];elapsed=acc=0;nextId=0;resetImpact();mode=$('mode').value;
  const a=clamp(Math.floor(Number($('countA').value)||1),1,90),b=clamp(Math.floor(Number($('countB').value)||1),1,90);
  $('countA').value=a;$('countB').value=b;
  if(mode==='boss'){
@@ -80,9 +83,14 @@ function walls(u){
  if(u.x<=u.r){u.x=u.r;angleBounce(u,1,0)}else if(u.x>=W-u.r){u.x=W-u.r;angleBounce(u,-1,0)}
  if(u.y<=u.r){u.y=u.r;angleBounce(u,0,1)}else if(u.y>=W-u.r){u.y=W-u.r;angleBounce(u,0,-1)}
 }
+function impact(amount){
+ // The strongest hit in a frame wins rather than adding hundreds of overlapping effects.
+ shakePower=Math.max(shakePower,Math.min(SHAKE_MAX,amount*.001));
+ if(amount>HITSTOP_THRESHOLD&&hitStopRecovery<=EPS)hitStopRequest=Math.max(hitStopRequest,Math.min(HITSTOP_MAX,amount*.0007));
+}
 function damage(target,amount,source){
  if(!live(target)||amount<=0)return 0;
- const real=Math.min(target.hp,amount);target.hp-=real;
+ const real=Math.min(target.hp,amount);target.hp-=real;impact(real);
  if(source)source.damage+=real;
  if(fx.length<500)fx.push({kind:'text',x:target.x,y:target.y-.45,text:'-'+Number(real.toFixed(1)),color:'#ff8698',ttl:.85,max:.85});
  if(target.hp<=EPS){target.hp=0;target.push=null;target.train=null}
@@ -269,17 +277,41 @@ function step(dt){
  elapsed+=dt;moveUnits(dt);resolvePairs();updateTrains(dt);skills(dt);
  for(const f of fx)f.ttl-=dt;fx=fx.filter(f=>f.ttl>0);
  const a=units.some(u=>u.team==='A'&&live(u)),b=units.some(u=>u.team==='B'&&live(u));
- if(!a||!b){running=false;$('state').textContent=a?'A팀 승리':b?'B팀 승리':'무승부';$('log').textContent=$('state').textContent+' · '+elapsed.toFixed(1)+'초';$('pause').textContent='전투 종료'}
+ if(!a||!b){running=false;finished=true;$('state').textContent=a?'A팀 승리':b?'B팀 승리':'무승부';$('log').textContent=$('state').textContent+' · '+elapsed.toFixed(1)+'초';$('pause').textContent='전투 종료'}
 }
 function stats(){
  $('aliveA').textContent=units.filter(u=>u.team==='A'&&live(u)).length;
  $('aliveB').textContent=units.filter(u=>u.team==='B'&&live(u)).length;
 }
 function loop(now){
- if(!running)return;
- acc+=Math.min((now-last)/1000,.25);last=now;
- let count=0;while(running&&acc+EPS>=STEP&&count++<30){step(STEP);acc-=STEP}
- stats();draw();if(running)raf=requestAnimationFrame(loop);
+ if(!running&&!finished)return;
+ let frame=Math.max(0,Math.min((now-last)/1000,.25));last=now;
+ // Shake decays in real time, including during hit-stop; no simulation RNG is used.
+ shakeClock+=frame;shakePower*=Math.exp(-frame*13);
+ if(shakePower<.001)shakePower=0;
+ if(running){
+  // Consume frozen wall-clock time without advancing characters, trains, charge or cooldowns.
+  const frozen=Math.min(frame,hitStopRemaining);hitStopRemaining=Math.max(0,hitStopRemaining-frozen);frame-=frozen;
+  if(hitStopRemaining<=EPS){
+   acc+=frame;
+   let count=0;
+   while(running&&acc+EPS>=STEP&&count++<30){
+    hitStopRecovery=Math.max(0,hitStopRecovery-STEP);
+    step(STEP);acc-=STEP;
+    const request=hitStopRequest;hitStopRequest=0;
+    if(running&&request>EPS&&hitStopRecovery<=EPS){
+     hitStopRemaining=request;
+     // Keep large matches responsive: at least this much live simulation between freezes.
+     const liveCount=units.reduce((n,u)=>n+(live(u)?1:0),0);
+     hitStopRecovery=Math.min(.50,.09+Math.max(0,liveCount-2)*.0025);
+     acc=0;break;
+    }
+   }
+  }
+ }
+ stats();draw();
+ // Let the final impact settle after a win without simulating further attacks.
+ if(running||(finished&&shakePower>0))raf=requestAnimationFrame(loop);
 }
 function roundedPath(x,y,w,h,r){
  r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();
@@ -366,7 +398,9 @@ function drawTrainModel(t){
 }
 function draw(){
  const s=canvas.width/(W+2*VIEW_MARGIN);ctx.clearRect(0,0,canvas.width,canvas.height);
- ctx.save();ctx.scale(s,s);ctx.translate(VIEW_MARGIN,VIEW_MARGIN);
+ ctx.fillStyle='#030c17';ctx.fillRect(0,0,canvas.width,canvas.height);
+ const sx=shakePower*Math.sin(shakeClock*95+.7),sy=shakePower*.75*Math.cos(shakeClock*117);
+ ctx.save();ctx.scale(s,s);ctx.translate(VIEW_MARGIN+sx,VIEW_MARGIN+sy);
  // Outer band is visual only: the physics arena remains exactly 10×10.
  ctx.fillStyle='#030c17';ctx.fillRect(-VIEW_MARGIN,-VIEW_MARGIN,W+2*VIEW_MARGIN,W+2*VIEW_MARGIN);
  ctx.fillStyle='#071526';ctx.fillRect(0,0,W,W);
@@ -399,7 +433,7 @@ function draw(){
 $('mode').onchange=()=>{$('countB').disabled=$('mode').value==='boss';$('bossSize').disabled=$('mode').value!=='boss'};$('mode').onchange();
 $('start').onclick=setup;
 $('pause').onclick=()=>{if(!started||!units.some(u=>u.team==='A'&&live(u))||!units.some(u=>u.team==='B'&&live(u)))return;running=!running;$('state').textContent=running?'전투 중':'일시정지';$('pause').textContent=running?'일시정지':'재개';if(running){last=performance.now();raf=requestAnimationFrame(loop)}else cancelAnimationFrame(raf)};
-$('reset').onclick=()=>{running=started=false;cancelAnimationFrame(raf);units=[];trains=[];fx=[];acc=elapsed=0;stats();draw();$('state').textContent='대기 중';$('pause').textContent='일시정지';$('log').textContent='초기화 완료'};
+$('reset').onclick=()=>{running=started=false;cancelAnimationFrame(raf);units=[];trains=[];fx=[];acc=elapsed=0;resetImpact();stats();draw();$('state').textContent='대기 중';$('pause').textContent='일시정지';$('log').textContent='초기화 완료'};
 draw();
 })();
 </script></body></html>
