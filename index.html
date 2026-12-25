@@ -20,7 +20,7 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 </style>
 </head>
 <body><main>
-<header><div><h1>볼파이트 <small>v0.1.9 · 타마코 밸런스 조정</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
+<header><div><h1>볼파이트 <small>v0.1.10 · 복싱캣 추가 충전</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
 <section class="layout">
 <div class="panel"><canvas id="arena" width="900" height="900" aria-label="10 곱하기 10 전투 아레나"></canvas></div>
 <div class="side">
@@ -30,7 +30,7 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 <label>전투 유형<select id="mode"><option value="team">팀 대 팀</option><option value="boss">보스전</option></select></label>
 <label>보스 크기(칸)<input id="bossSize" type="number" min="1.5" max="6" step=".5" value="3"></label>
 </div><div class="controls" style="margin-top:12px"><button class="primary" id="start">전투 시작</button><button id="pause">일시정지</button><button id="reset">초기화</button></div></section>
-<section class="panel"><b>현재 규칙</b><p class="muted">맵 10×10칸 · 일반 캐릭터 지름 1.5칸 · 이동 속도 초당 6칸</p><p class="muted">시작 방향은 무작위. 벽 또는 상대와 충돌하면 진행 방향을 기준으로 ±30° 범위에서 반사 방향을 선택합니다.</p><p class="muted">팀당 최대 90개체 · 보스전은 기본 테스트 보스와 대결합니다.</p><hr><b>타마코 · HP 1500</b><p class="muted">🥊 복싱캣: 2초마다 충전 · 반경 3칸 · 3초 쿨타임 · 전량 피해 · 50% 회복</p><p class="muted">🚆 소비에트 트레인: 12.5초 · 광궤/표준궤 · 피해 175 · 속도 30칸/s · 1초 전 중앙 경로 레일 예고 · 맵 밖 출발 및 퇴장</p><p class="muted">AHHHHHH: 7.5초 · 전방 넉백 100칸/s · 벽 충돌 피해 150</p></section>
+<section class="panel"><b>현재 규칙</b><p class="muted">맵 10×10칸 · 일반 캐릭터 지름 1.5칸 · 이동 속도 초당 6칸</p><p class="muted">시작 방향은 무작위. 벽 또는 상대와 충돌하면 진행 방향을 기준으로 ±30° 범위에서 반사 방향을 선택합니다.</p><p class="muted">팀당 최대 90개체 · 보스전은 기본 테스트 보스와 대결합니다.</p><hr><b>타마코 · HP 1500</b><p class="muted">🥊 복싱캣: 2초마다 기본 충전 + 현재 게이지의 50% · 반경 3칸 · 3초 쿨타임 · 전량 피해 · 50% 회복</p><p class="muted">🚆 소비에트 트레인: 12.5초 · 광궤/표준궤 · 피해 175 · 속도 30칸/s · 1초 전 중앙 경로 레일 예고 · 맵 밖 출발 및 퇴장</p><p class="muted">AHHHHHH: 7.5초 · 전방 넉백 100칸/s · 벽 충돌 피해 150</p></section>
 <section class="panel"><b>전투 로그</b><p id="log" class="muted">팀 인원을 설정하고 전투를 시작하세요.</p></section>
 </div></section>
 </main>
@@ -292,7 +292,7 @@ function updateTrains(dt){
 function skills(dt){
  for(const u of units){
   if(!live(u)||u.boss)continue;
-  u.chargeTimer+=dt;while(u.chargeTimer>=2-EPS){u.chargeTimer-=2;u.charge+=2*Math.min(40,1.25*u.maxHp/Math.max(u.hp,EPS))}
+  u.chargeTimer+=dt;while(u.chargeTimer>=2-EPS){u.chargeTimer-=2;const base=2*Math.min(40,1.25*u.maxHp/Math.max(u.hp,EPS)),bonus=u.charge*.5;u.charge=Math.min(Number.MAX_SAFE_INTEGER,u.charge+base+bonus)}
   u.boxCd=Math.max(0,u.boxCd-dt);u.trainCd=Math.max(0,u.trainCd-dt);u.shoutCd=Math.max(0,u.shoutCd-dt);
  }
  // Each unit has separate cooldowns; crowd control does not reset accumulated charge.
