@@ -20,7 +20,7 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 </style>
 </head>
 <body><main>
-<header><div><h1>볼파이트 <small>v0.1.10 · 복싱캣 추가 충전</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
+<header><div><h1>볼파이트 <small>v0.1.11 · 복싱캣 추가 충전</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
 <section class="layout">
 <div class="panel"><canvas id="arena" width="900" height="900" aria-label="10 곱하기 10 전투 아레나"></canvas></div>
 <div class="side">
@@ -163,7 +163,7 @@ function scheduleTrain(owner,target){
   if(along-prev<EPS)continue;prev=along;
   const q=clamp(along-OUTSIDE_MARGIN,0,W);
   // Broad gauge is straight; standard gauge curves between central-axis crossings.
-  const bend=standard?sign*.9*Math.sin(Math.PI*(q-W/2)/3)*Math.sin(Math.PI*q/W):0;
+  const bend=standard?sign*1.9*Math.sin(Math.PI*(q-W/2)/3)*Math.sin(Math.PI*q/W):0;
   path.push({x:origin.x+nx*along-ny*bend,y:origin.y+ny*along+nx*bend});
  }
  const t={owner,standard,width,path,aim,index:1,x:origin.x,y:origin.y,angle:Math.atan2(ny,nx),state:'warning',warning:1,passengers:[],impactElapsed:0,trail:[],opposite:Math.random()<.5};
@@ -302,7 +302,7 @@ function skills(dt){
    const target=nearest(u,3);
    if(target){const amount=u.charge;u.charge=0;u.boxCd=3;const hit=damage(target,amount,u);heal(u,hit*.5);if(fx.length<500){
      const a=Math.atan2(target.y-u.y,target.x-u.x);
-     fx.push({kind:'punch',owner:u,fromX:u.x+Math.cos(a)*u.r*.6,fromY:u.y+Math.sin(a)*u.r*.6,x:target.x,y:target.y,targetR:target.r,a,team:u.team,visualAge:0,ttl:.36,max:.36})
+     fx.push({kind:'punch',owner:u,fromX:u.x+Math.cos(a)*u.r*.6,fromY:u.y+Math.sin(a)*u.r*.6,x:target.x,y:target.y,targetR:target.r,a,team:u.team,visualAge:0,scale:1+.5*Math.min(1,amount/100),ttl:.16,max:.16})
     }}
   }
   if(u.trainCd<=1+EPS&&!u.trainPlan){const target=nearest(u);if(target)scheduleTrain(u,target)}
@@ -471,27 +471,18 @@ function drawRails(t,fade=1){
  ctx.strokeStyle='#202b32';ctx.lineWidth=.105;ctx.stroke();ctx.strokeStyle=t.state==='warning'?'#f5d58b':'#a8b8c4';ctx.lineWidth=.052;ctx.stroke();ctx.restore();
 }
 function drawPunch(f){
- if(f.visualAge>=f.max)return;
- const age=f.visualAge;
- // Extend from the attacker's actual body, hold at impact, then retract and fade.
- let reach;if(age<.125){const p=age/.125;reach=1-Math.pow(1-p,2)}else if(age<.19){reach=1}else{reach=1-Math.pow(clamp((age-.19)/(.36-.19),0,1),1.35)}
- const fade=clamp((f.max-age)/.13,0,1),owner=f.owner;
- let ox=f.fromX,oy=f.fromY,a=f.a;
- if(owner&&live(owner)){
-  a=Math.atan2(f.y-owner.y,f.x-owner.x);ox=owner.x+Math.cos(a)*owner.r*.55;oy=owner.y+Math.sin(a)*owner.r*.55;
- }
- const dist=Math.max(.15,Math.hypot(f.x-ox,f.y-oy)-(f.targetR||R)*.27),length=Math.max(.08,dist*reach);
- ctx.save();ctx.translate(ox,oy);ctx.rotate(a);ctx.globalAlpha=fade;
- const fur=f.team==='A'?'#f2d7ad':'#eac49a',shadow='#9e7650',outline='#4b3427';
- // Soft curved furry foreleg, visibly attached to Tamako.
- ctx.beginPath();ctx.moveTo(-.08,-.15);ctx.quadraticCurveTo(length*.42,-.21,length*.86,-.23);
- ctx.lineTo(length,.21);ctx.quadraticCurveTo(length*.48,.18,-.08,.15);ctx.closePath();
- ctx.fillStyle=fur;ctx.fill();ctx.strokeStyle=outline;ctx.lineWidth=.035;ctx.stroke();
- for(const q of [.34,.65]){const x=length*q;ctx.beginPath();ctx.moveTo(x,-.18);ctx.quadraticCurveTo(x+.09,-.04,x+.03,.16);ctx.strokeStyle=shadow;ctx.lineWidth=.043;ctx.stroke()}
- // Round cat paw, three distinct toes and pink paw pads rather than a boxing glove.
- ctx.beginPath();ctx.ellipse(length,0,.34,.28,0,0,TAU);ctx.fillStyle=fur;ctx.fill();ctx.strokeStyle=outline;ctx.lineWidth=.035;ctx.stroke();
- for(const y of [-.17,0,.17]){disc(length+.21,y,.122,fur,outline);disc(length+.235,y,.055,'#e79d9b')}
- disc(length+.015,0,.125,'#e3a09c','#b77c78');
+ const age=f.visualAge;if(age>=f.max)return;
+ const reach=age<.035?1-Math.pow(1-age/.035,3):age<.065?1:1-clamp((age-.065)/.095,0,1);
+ const o=f.owner,scale=f.scale||1;let ox=f.fromX,oy=f.fromY,a=f.a;
+ if(o&&live(o)){a=Math.atan2(f.y-o.y,f.x-o.x);ox=o.x+Math.cos(a)*o.r*.55;oy=o.y+Math.sin(a)*o.r*.55}
+ const length=Math.max(.08,(Math.hypot(f.x-ox,f.y-oy)-(f.targetR||R)*.27)*reach);
+ ctx.save();ctx.translate(ox,oy);ctx.rotate(a);ctx.globalAlpha=clamp((f.max-age)/.05,0,1);
+ const fur='#fff0dc',edge='#9e775f',pink='#f6a8b9';
+ metalShape(-.08,-.14*scale,length+.08,.28*scale,.14*scale,fur,edge);
+ ctx.translate(length,0);ctx.scale(scale,scale);
+ for(const y of [-.17,0,.17])disc(.15,y,.135,fur,edge);
+ disc(0,0,.26,fur,edge);disc(.015,0,.115,pink);
+ for(const y of [-.17,0,.17])disc(.18,y,.052,pink);
  ctx.restore();
 }
 function drawDeath(f){
