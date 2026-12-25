@@ -20,7 +20,7 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 </style>
 </head>
 <body><main>
-<header><div><h1>볼파이트 <small>v0.1.11 · 복싱캣 추가 충전</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
+<header><div><h1>볼파이트 <small>v0.1.12 · 복싱캣 추가 충전</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
 <section class="layout">
 <div class="panel"><canvas id="arena" width="900" height="900" aria-label="10 곱하기 10 전투 아레나"></canvas></div>
 <div class="side">
@@ -522,7 +522,25 @@ function draw(){
  for(const f of fx)if(f.kind==='railFade')drawRails({rail:f.rail,state:f.railState},f.ttl/f.max);
  for(const f of fx)if(f.kind==='death')drawDeath(f);
  for(const f of fx){
-  if(f.kind==='wave'){ctx.save();ctx.globalAlpha=f.ttl/f.max*.75;ctx.strokeStyle='#ff354d';ctx.lineWidth=.12;const p=1-f.ttl/f.max;for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(f.x,f.y,.55+p*10+i*.4,f.a-Math.PI/2,f.a+Math.PI/2);ctx.stroke()}ctx.restore()}
+  if(f.kind==='wave'){
+ ctx.save();ctx.beginPath();ctx.rect(0,0,W,W);ctx.clip();
+ const p=clamp(1-f.ttl/f.max,0,1),fade=Math.pow(1-p,1.5);
+ for(let i=0;i<3;i++){
+  const r=.55+p*10+i*.4;
+  for(let j=0;j<24;j++){
+   const a=f.a-Math.PI/2+j*Math.PI/24,b=a+Math.PI/24+.003;
+   const edge=Math.pow(Math.sin((j+.5)*Math.PI/24),.65);
+   ctx.globalAlpha=fade*edge*(.18-i*.035);ctx.strokeStyle='#ff426a';ctx.lineWidth=.24;ctx.beginPath();ctx.arc(f.x,f.y,r,a,b);ctx.stroke();
+   ctx.globalAlpha=fade*edge*(.85-i*.19);ctx.strokeStyle=i===0?'#ffd0d8':'#ff7895';ctx.lineWidth=.035;ctx.beginPath();ctx.arc(f.x,f.y,r,a,b);ctx.stroke();
+  }
+ }
+ for(let i=0;i<18;i++){
+  const a=f.a-Math.PI/2+(i+.5)*Math.PI/18,r=.55+p*10+.25*Math.sin(i*7);
+  ctx.globalAlpha=fade*.55*Math.sin((i+.5)*Math.PI/18);ctx.strokeStyle='#ffb1c4';ctx.lineWidth=.025;
+  ctx.beginPath();ctx.moveTo(f.x+Math.cos(a)*(r-.18),f.y+Math.sin(a)*(r-.18));ctx.lineTo(f.x+Math.cos(a)*r,f.y+Math.sin(a)*r);ctx.stroke();
+ }
+ ctx.restore();
+ }
  }
  for(const u of units){
   if(!live(u)||u.train)continue;ctx.beginPath();ctx.arc(u.x,u.y,u.r,0,TAU);
