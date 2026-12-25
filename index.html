@@ -20,7 +20,7 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 </style>
 </head>
 <body><main>
-<header><div><h1>볼파이트 <small>v0.1.3 · 열차 화면 밖 복귀</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
+<header><div><h1>볼파이트 <small>v0.1.4 · 열차 모델 개선</small></h1><small>10 × 10 아레나 · 탑다운 물리 전투</small></div><div class="stats"><span>생존 A <b id="aliveA">0</b></span><span>생존 B <b id="aliveB">0</b></span><span id="state">대기 중</span></div></header>
 <section class="layout">
 <div class="panel"><canvas id="arena" width="900" height="900" aria-label="10 곱하기 10 전투 아레나"></canvas></div>
 <div class="side">
@@ -30,7 +30,7 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 <label>전투 유형<select id="mode"><option value="team">팀 대 팀</option><option value="boss">보스전</option></select></label>
 <label>보스 크기(칸)<input id="bossSize" type="number" min="1" max="4" step=".5" value="2"></label>
 </div><div class="controls" style="margin-top:12px"><button class="primary" id="start">전투 시작</button><button id="pause">일시정지</button><button id="reset">초기화</button></div></section>
-<section class="panel"><b>현재 규칙</b><p class="muted">맵 10×10칸 · 일반 캐릭터 지름 1칸 · 이동 속도 초당 6칸</p><p class="muted">시작 방향은 무작위. 벽 또는 상대와 충돌하면 진행 방향을 기준으로 ±30° 범위에서 반사 방향을 선택합니다.</p><p class="muted">팀당 최대 90개체 · 보스전은 기본 테스트 보스와 대결합니다.</p><hr><b>타마코 · HP 1500</b><p class="muted">🥊 복싱캣: 2초마다 충전 · 반경 3칸 · 3초 쿨타임 · 전량 피해 · 50% 회복</p><p class="muted">🚆 소비에트 트레인: 12.5초 · 광궤/표준궤 · 피해 100 · 속도 30칸/s · 적중 후 맵 밖 회차</p><p class="muted">AHHHHHH: 7.5초 · 전방 넉백 100칸/s · 벽 충돌 피해 50</p></section>
+<section class="panel"><b>현재 규칙</b><p class="muted">맵 10×10칸 · 일반 캐릭터 지름 1칸 · 이동 속도 초당 6칸</p><p class="muted">시작 방향은 무작위. 벽 또는 상대와 충돌하면 진행 방향을 기준으로 ±30° 범위에서 반사 방향을 선택합니다.</p><p class="muted">팀당 최대 90개체 · 보스전은 기본 테스트 보스와 대결합니다.</p><hr><b>타마코 · HP 1500</b><p class="muted">🥊 복싱캣: 2초마다 충전 · 반경 3칸 · 3초 쿨타임 · 전량 피해 · 50% 회복</p><p class="muted">🚆 소비에트 트레인: 12.5초 · 광궤/표준궤 · 피해 100 · 속도 30칸/s · 1.5×4.5칸 연결 열차 · 적중 후 맵 밖 회차</p><p class="muted">AHHHHHH: 7.5초 · 전방 넉백 100칸/s · 벽 충돌 피해 50</p></section>
 <section class="panel"><b>전투 로그</b><p id="log" class="muted">팀 인원을 설정하고 전투를 시작하세요.</p></section>
 </div></section>
 </main>
@@ -38,7 +38,7 @@ canvas{width:min(100%,70vh,720px);height:auto;margin:auto;aspect-ratio:1;display
 (()=>{
 "use strict";
 const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d'),$=id=>document.getElementById(id);
-const W=10,SPEED=6,R=.5,STEP=1/120,TAU=Math.PI*2,EPS=1e-6,VIEW_MARGIN=1.65,OUTSIDE_MARGIN=VIEW_MARGIN+Math.hypot(.85,1.25)+.25;
+const W=10,SPEED=6,R=.5,STEP=1/120,TAU=Math.PI*2,EPS=1e-6,VIEW_MARGIN=1.65,TRAIN_MODEL_WIDTH=1.5,TRAIN_MODEL_LENGTH=4.5,OUTSIDE_MARGIN=VIEW_MARGIN+Math.hypot(TRAIN_MODEL_LENGTH/2,TRAIN_MODEL_WIDTH/2)+.25;
 let units=[],trains=[],fx=[],running=false,started=false,raf=0,last=0,acc=0,elapsed=0,mode='team',nextId=0;
 const rand=(a,b)=>a+Math.random()*(b-a),clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const live=u=>u.hp>EPS,normal=u=>!u.train&&!u.push,onArena=u=>u.x>=0&&u.x<=W&&u.y>=0&&u.y<=W;
@@ -180,7 +180,7 @@ function beginExit(t){
  $('log').textContent='소비에트 트레인 · 적 탑승, 경기장 밖으로 이동';
 }
 function carriage(t){
- const n=t.passengers.length,spread=Math.min(t.width*.65,(n-1)*.3);
+ const n=t.passengers.length,spread=Math.min(TRAIN_MODEL_WIDTH*.48,(n-1)*.3);
  t.passengers.forEach((u,i)=>{
   if(!live(u)||u.train!==t)return;
   const off=n>1?(i/(n-1)-.5)*spread:0;
@@ -281,6 +281,89 @@ function loop(now){
  let count=0;while(running&&acc+EPS>=STEP&&count++<30){step(STEP);acc-=STEP}
  stats();draw();if(running)raf=requestAnimationFrame(loop);
 }
+function roundedPath(x,y,w,h,r){
+ r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();
+}
+function metalShape(x,y,w,h,r,base,edge='#101820'){
+ roundedPath(x,y,w,h,r);ctx.fillStyle=base;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=.035;ctx.stroke();
+}
+function metalLine(x1,y1,x2,y2,color,width=.028){
+ ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+}
+function disc(x,y,r,fill,edge){
+ ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fillStyle=fill;ctx.fill();if(edge){ctx.strokeStyle=edge;ctx.lineWidth=.022;ctx.stroke()}
+}
+function wheels(x1,x2,bodyHalf=.62){
+ // Visible steel wheelsets at both sides of each truck.
+ for(const axle of [x1,x2]){
+  metalLine(axle,-bodyHalf,axle,bodyHalf,'#38434c',.09);
+  for(const y of [-.675,.675]){
+   metalShape(axle-.15,y-.075,.30,.15,.035,'#171f25','#071015');
+   metalLine(axle-.12,y,axle+.12,y,'#78838a',.026);
+  }
+ }
+}
+function coupler(x1,x2){
+ metalShape(x1,-.12,x2-x1,.24,.04,'#343d43','#0c1419');
+ disc((x1+x2)/2,0,.08,'#a5a5a0','#222a2d');
+}
+function coach(x1,x2,palette){
+ const len=x2-x1;
+ wheels(x1+.25,x2-.25);
+ // Chassis, side sill, rounded metallic roof.
+ metalShape(x1,-.66,len,1.32,.08,palette.side);
+ metalShape(x1+.06,-.48,len-.12,.96,.09,'#5b6569');
+ metalShape(x1+.10,-.38,len-.20,.76,.08,palette.roof);
+ // Long roof highlight and darker opposite side imitate a curved metal roof.
+ metalLine(x1+.14,-.25,x2-.14,-.25,'#aab7b8',.035);
+ metalLine(x1+.12,.30,x2-.12,.30,'#2b363a',.055);
+ const count=4;
+ for(const y of [-.57,.57]){
+  for(let i=0;i<count;i++){
+   const wx=x1+.17+(len-.34)*(i+.5)/count;
+   metalShape(wx-.10,y-.075,.20,.15,.025,'#152936','#899ca2');
+   metalLine(wx-.065,y-.035,wx+.055,y-.035,'#a1d3de',.018);
+  }
+  metalLine(x1+.12,y+(y<0?-.065:.065),x2-.12,y+(y<0?-.065:.065),palette.stripe,.045);
+ }
+ // Roof vents and end doors.
+ for(const q of [.30,.70]){
+  const x=x1+q*len;
+  metalShape(x-.075,-.16,.15,.32,.025,'#4a555a','#253238');
+  for(let j=0;j<3;j++)metalLine(x-.043+j*.043,-.10,x-.043+j*.043,.10,'#9aa6a7',.015);
+ }
+ for(const x of [x1+.06,x2-.06]){metalLine(x,-.43,x,.43,'#bec3c0',.035);metalShape(x-.04,-.17,.08,.34,.018,'#273036')}
+}
+function drawTrainModel(t){
+ const p=t.standard?{side:'#293e47',roof:'#6c7b80',stripe:'#b7c0d2',engine:'#475a67',trim:'#c8d8e2'}:{side:'#573538',roof:'#70716b',stripe:'#d8b69a',engine:'#474a45',trim:'#e8bd74'};
+ // A 4.50-cell linked train: two coaches and a steam locomotive, nose pointing +X.
+ // All running gear stays within the 1.50-cell width.
+ coach(-2.25,-.93,p);coupler(-.93,-.78);coach(-.78,.50,p);coupler(.50,.65);
+ // Engine underframe, wheel gear and cab.
+ wheels(.93,1.88);
+ metalShape(.65,-.67,1.48,1.34,.07,'#293334');
+ metalShape(.68,-.64,.59,1.28,.08,p.side);
+ metalShape(.73,-.51,.48,1.02,.08,'#677477');
+ metalLine(.77,-.36,1.14,-.36,'#acb6b6',.045);
+ for(const y of [-.54,.54]){metalShape(.82,y-.10,.28,.20,.025,'#102633','#8da6ad');metalLine(.86,y-.05,1.06,y-.05,'#bfe6e8',.022)}
+ // Cylindrical boiler, lengthwise light and boiler bands.
+ metalShape(1.18,-.42,.86,.84,.13,p.engine);
+ metalShape(1.23,-.34,.73,.68,.11,'#687477');
+ metalLine(1.27,-.22,1.92,-.22,'#bac6c6',.052);
+ metalLine(1.27,.24,1.92,.24,'#303b3c',.07);
+ for(const x of [1.42,1.76,1.95])metalLine(x,-.38,x,.38,'#343b3c',.045);
+ // Steam dome, smokestack and front headlight.
+ disc(1.42,0,.13,'#a18e6b','#3d392f');disc(1.42,-.025,.08,p.trim);
+ disc(1.83,0,.19,'#152125','#6e7f80');disc(1.83,0,.12,'#080f12');disc(1.79,-.045,.026,'#8c9b9c');
+ metalShape(1.98,-.35,.11,.70,.04,'#323c40');
+ disc(2.06,0,.115,'#ffdf8d','#535146');disc(2.085,-.025,.045,'#fff5d3');
+ // Front beam with paired buffers and tapered pilot; exact nose at +2.25.
+ ctx.beginPath();ctx.moveTo(2.04,-.60);ctx.lineTo(2.25,-.39);ctx.lineTo(2.25,.39);ctx.lineTo(2.04,.60);ctx.closePath();ctx.fillStyle='#3b3431';ctx.fill();ctx.strokeStyle='#111b20';ctx.lineWidth=.03;ctx.stroke();
+ for(const y of [-.33,-.165,0,.165,.33])metalLine(2.085,y,2.22,y*.74,'#a9a298',.033);
+ for(const y of [-.53,.53])disc(2.05,y,.087,'#20292b','#738184');
+ // Rear tail lamps.
+ for(const y of [-.42,.42])disc(-2.20,y,.055,'#ef6260','#392229');
+}
 function draw(){
  const s=canvas.width/(W+2*VIEW_MARGIN);ctx.clearRect(0,0,canvas.width,canvas.height);
  ctx.save();ctx.scale(s,s);ctx.translate(VIEW_MARGIN,VIEW_MARGIN);
@@ -306,10 +389,8 @@ function draw(){
   ctx.save();
   if(t.state==='deliver'){ctx.beginPath();ctx.rect(0,0,W,W);ctx.clip()}
   if(t.trail.length>1){ctx.save();ctx.globalAlpha=.25;ctx.strokeStyle=t.standard?'#b79aff':'#fd5875';ctx.lineWidth=.18;ctx.lineCap='round';ctx.beginPath();for(let i=0;i<t.trail.length;i++){const p=t.trail[i];if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)}ctx.stroke();ctx.restore()}
-  ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.angle);ctx.fillStyle=t.standard?'#976bfc':'#c23550';ctx.strokeStyle='#ffd57b';ctx.lineWidth=.05;
-  ctx.fillRect(-.85,-t.width/2,1.7,t.width);ctx.strokeRect(-.85,-t.width/2,1.7,t.width);
-  ctx.fillStyle='#151c2d';ctx.fillRect(.35,-t.width*.36,.36,t.width*.72);ctx.fillStyle='#f8f1dc';ctx.font='bold .19px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t.standard?'표준궤':'광궤',-.14,0);ctx.restore();
-  for(const u of t.passengers){if(live(u)&&u.train===t){ctx.beginPath();ctx.arc(u.x,u.y,Math.min(u.r,.34),0,TAU);ctx.fillStyle=u.team==='A'?'#35b8ff':'#ff637d';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=.03;ctx.stroke()}}
+  ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.angle);drawTrainModel(t);ctx.restore();
+  for(const u of t.passengers){if(live(u)&&u.train===t){ctx.beginPath();ctx.arc(u.x,u.y,Math.min(u.r,.23),0,TAU);ctx.fillStyle=u.team==='A'?'#35b8ff':'#ff637d';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=.03;ctx.stroke()}}
   ctx.restore();
  }
  for(const f of fx){ctx.save();ctx.globalAlpha=f.ttl/f.max;if(f.kind==='text'){ctx.font='bold .23px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=f.color;ctx.fillText(f.text,f.x,clamp(f.y-(1-f.ttl/f.max)*.5,.15,9.85))}else if(f.kind==='punch'){ctx.font='.55px system-ui';ctx.textAlign='center';ctx.fillText('🥊',f.x,f.y)}ctx.restore()}
